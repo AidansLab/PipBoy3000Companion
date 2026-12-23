@@ -241,6 +241,7 @@ async function main() {
   });
   bridge.on('disconnected', () => {
     logWarn('Pip-Boy disconnected');
+    syncEngine.setWmapOpen(false); // re-read on reconnect
     companionPatchInstalled = false;
     syncEngine.setEnabled(false);
     if (!gameArg) {

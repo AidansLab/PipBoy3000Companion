@@ -154,6 +154,14 @@ async function main() {
   }
 
   fs.mkdirSync(fwBuildDir, { recursive: true });
+  // Everything in FW Build is packaged and uploaded, so drop leftovers whose
+  // source has been removed or renamed.
+  const outputs = new Set(sources.map(decodedToOutputName));
+  for (const name of fs.readdirSync(fwBuildDir)) {
+    if (!name.toUpperCase().endsWith('.JS') || outputs.has(name)) continue;
+    fs.unlinkSync(path.join(fwBuildDir, name));
+    console.log(`Removed stale FW Build/${name}`);
+  }
 
   const Espruino = await initEspruinoTools();
   applyBuildConfig(Espruino);

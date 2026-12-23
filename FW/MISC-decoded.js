@@ -5,7 +5,7 @@
     imgs = Pip.catImg('MISC');
   let apps = [];
   try {
-    fs.readdirSync('APPINFO').forEach((f) => {
+    fs.readdirSync('APPINFO').sort().forEach((f) => {
       if (f.toLowerCase().endsWith('.info'))
         try {
           let j = JSON.parse(fs.readFileSync('APPINFO/' + f));

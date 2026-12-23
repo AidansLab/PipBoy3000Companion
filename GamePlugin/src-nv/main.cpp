@@ -63,12 +63,12 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #define PLUGIN_NAME "FalloutPipBoySync"
-#define PLUGIN_VERSION 32
+#define PLUGIN_VERSION 33
 
 // Write FalloutPipBoySync.log beside this DLL (Data/NVSE/Plugins/). Flip to 1
 // to enable PipBoyLog output (e.g. the TORCH-DIAG lines) for a debug session.
 #ifndef PIPBOY_VERBOSE_LOG
-#define PIPBOY_VERBOSE_LOG 1
+#define PIPBOY_VERBOSE_LOG 0
 #endif
 
 // How often to snapshot player state (in milliseconds). Lower = less delay

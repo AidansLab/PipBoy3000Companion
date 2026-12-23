@@ -444,9 +444,10 @@ export class SyncEngine extends EventEmitter {
       }
 
       // Skip the expensive diff pass entirely when position is the only
-      // thing that changed since last time (see _snapshotEqualIgnoringPosition).
+      // thing that changed since last time (see _snapshotEqualIgnoringPosition)
+      // and no refresh was explicitly requested.
       const commands =
-        !isFullSync && this._snapshotEqualIgnoringPosition(snapshot, this.previousState)
+        !isFullSync && !this._needsWeaponAmmoRefresh && this._snapshotEqualIgnoringPosition(snapshot, this.previousState)
           ? []
           : this._generateCommands(snapshot);
 
@@ -1324,14 +1325,19 @@ export class SyncEngine extends EventEmitter {
       }
 
       const setEntries = [];
+      // Device rows still in use. ID aliases can put several game stacks on
+      // one row, so losing one stack must not remove a row another still uses.
+      const heldRows = new Map();
       for (const it of current) {
         if (!it || it[key] == null) continue;
         const formId = this._resolveFormId(it.formId);
         if (formId === null) continue;
+        const entry = this._toExtraEntry(formId, it.condition, it[key]);
+        heldRows.set(`${entry[0]}:${entry[1]}`, entry);
         const stackKey = this._inventoryStackKey(it);
         const prev = prevMap.get(stackKey);
         if (!prev || prev[key] !== it[key]) {
-          setEntries.push(this._toExtraEntry(formId, it.condition, it[key]));
+          setEntries.push(entry);
         }
         prevMap.delete(stackKey);
       }
@@ -1340,7 +1346,10 @@ export class SyncEngine extends EventEmitter {
       for (const it of prevMap.values()) {
         const formId = this._resolveFormId(it.formId);
         if (formId === null) continue;
-        removeEntries.push([formId, this._normalizeItemCondition(it.condition)]);
+        const cnd = this._normalizeItemCondition(it.condition);
+        const held = heldRows.get(`${formId}:${cnd}`);
+        if (held) setEntries.push(held); // the row may hold the lost stack's value
+        else removeEntries.push([formId, cnd]);
       }
 
       // Batched so a skill change (which re-computes DAM for every carried

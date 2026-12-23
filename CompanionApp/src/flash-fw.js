@@ -47,11 +47,11 @@ const MENU_SKIP = new Set(['FW.JS']);
 const UPLOAD_VERIFY_MAX_ATTEMPTS = 3;
 
 /**
- * Minimum internal-Storage bytes needed before uploading .boot0 (~15.4 KB
- * plus write slack). Espruino needs contiguous room for the whole new copy
- * during the write, even when replacing an existing .boot0.
+ * Internal-Storage bytes needed beyond the size of .boot0 itself before
+ * uploading it. Espruino needs contiguous room for the whole new copy during
+ * the write, even when replacing an existing .boot0.
  */
-export const STORAGE_MIN_FREE_BYTES = 17 * 1024;
+const STORAGE_WRITE_SLACK_BYTES = 1536;
 
 /**
  * Reclaimable device files: crash report + the stock firmware's debug/log
@@ -84,9 +84,9 @@ export const STORAGE_MIN_FREE_BYTES = 17 * 1024;
 // erase the existing .boot0 (about to be replaced anyway). Tier 3 logs a
 // warning in ensureStorageSpace() since a failure before the new .boot0
 // finishes writing leaves the device on stock firmware until retried.
-const STORAGE_RECLAIM_EXPR =
+const storageReclaimExpr = (minFree) =>
   "(()=>{var s=require('Storage');var before=s.getFree();s.compact();var f=s.getFree();" +
-  `if(f>=${STORAGE_MIN_FREE_BYTES})return{before:before,free:f,cleaned:[],failed:[],erasedBoot0:false};` +
+  `if(f>=${minFree})return{before:before,free:f,cleaned:[],failed:[],erasedBoot0:false};` +
   "var t=['ERROR','debug.txt','log.txt'];var c=[],fl=[];" +
   "s.list().forEach(x=>{" +
   "var b=x,sf=false;" +
@@ -98,7 +98,7 @@ const STORAGE_RECLAIM_EXPR =
   "}catch(e){fl.push(b+': '+e.message)}" +
   "});" +
   "s.compact();f=s.getFree();" +
-  `if(f>=${STORAGE_MIN_FREE_BYTES})return{before:before,free:f,cleaned:c,failed:fl,erasedBoot0:false};` +
+  `if(f>=${minFree})return{before:before,free:f,cleaned:c,failed:fl,erasedBoot0:false};` +
   "var eb=false;" +
   "try{if(s.read('.boot0')!==undefined){s.erase('.boot0');eb=true}}catch(e){fl.push('.boot0: '+e.message)}" +
   "s.compact();" +
@@ -142,15 +142,17 @@ function parseDeviceJson(raw) {
 
 /**
  * Ensure internal Storage has room for the .boot0 patch via
- * STORAGE_RECLAIM_EXPR's tiers. Throws with a diagnostic listing (after
+ * storageReclaimExpr's tiers. Throws with a diagnostic listing (after
  * rebooting the Pip-Boy, since the caller's reset() left it without a menu)
  * if Storage is still too full.
  * @param {import('./serial-bridge.js').SerialBridge} bridge
  * @param {Function} log
+ * @param {number} boot0Bytes - Size of the .boot0 about to be written
  */
-export async function ensureStorageSpace(bridge, log) {
+export async function ensureStorageSpace(bridge, log, boot0Bytes) {
+  const minFree = boot0Bytes + STORAGE_WRITE_SLACK_BYTES;
   // compact() rewrites flash pages, so allow well beyond the eval default.
-  const raw = await bridge.eval(STORAGE_RECLAIM_EXPR, 20000);
+  const raw = await bridge.eval(storageReclaimExpr(minFree), 20000);
   const result = parseDeviceJson(raw);
   if (!result || typeof result.free !== 'number' || !Array.isArray(result.cleaned)) {
     throw new Error(
@@ -171,7 +173,7 @@ export async function ensureStorageSpace(bridge, log) {
     log('warn', `Storage cleanup could not erase: ${result.failed.join('; ')}`);
   }
 
-  if (result.free < STORAGE_MIN_FREE_BYTES) {
+  if (result.free < minFree) {
     let listing = '';
     let hint = '';
     try {
@@ -203,7 +205,7 @@ export async function ensureStorageSpace(bridge, log) {
 
     throw new Error(
       `Not enough free Pip-Boy Storage for the .boot0 patch: ${result.free} bytes free, ` +
-      `need ${STORAGE_MIN_FREE_BYTES}.${listing} Connect with the Espruino Web IDE to see ` +
+      `need ${minFree}.${listing} Connect with the Espruino Web IDE to see ` +
       `what is using the space, then retry.${hint}`
     );
   }
@@ -332,10 +334,6 @@ export async function flashFirmware(bridge, options = {}) {
     options.syncEngine.setEnabled(false);
   }
 
-  // Resolved before PREPARE_FOR_FLASH_CMD's reset() - that can leave
-  // Pip.settings.nv unpopulated until a full boot cycle re-runs.
-  const gameMode = options.syncEngine?.gameMode || await bridge.detectGameMode().catch(() => null);
-
   bridge._firmwareUploadInProgress = true;
 
   try {
@@ -347,7 +345,7 @@ export async function flashFirmware(bridge, options = {}) {
     await bridge._sleep(400);
 
     log('info', 'Checking free device Storage...');
-    await ensureStorageSpace(bridge, log);
+    await ensureStorageSpace(bridge, log, fs.statSync(path.join(fwDir, BOOT0_FIRMWARE.local)).size);
 
     await bridge.sendCommand(`try{require('fs').statSync('JS')}catch(e){require('fs').mkdir('JS')}`);
 

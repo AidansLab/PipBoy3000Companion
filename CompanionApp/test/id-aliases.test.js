@@ -138,6 +138,21 @@ describe('ID aliases in inventory syncs', () => {
     );
   });
 
+  it('keeps the shared weapon damage entry while another variant is held', () => {
+    // Regular + sim 10mm Pistol share a row; one of them is dropped.
+    const e = engine();
+    const gun = (formId, dam) => ({ formId, type: 'WEAP', count: 1, condition: 100, dam });
+    const both = [gun('0x0000434f', 9), gun('0x01003f49', 12)];
+    assert.deepEqual(e._diffItemExtras([both[0]], both), [
+      `player.setx('WEAPONS',[[${0x0000434f},100,9]])`,
+      "player.refreshx('WEAPONS')",
+    ]);
+    assert.deepEqual(e._diffItemExtras([], both.slice(0, 1)), [
+      `player.removex('WEAPONS',[[${0x0000434f},100]])`,
+      "player.refreshx('WEAPONS')",
+    ]);
+  });
+
   it('rebuilds all variants of a device row together when a condition changes', () => {
     // Merc Charmer Outfit (regular + unique variant); the regular one degrades.
     const e = engine();

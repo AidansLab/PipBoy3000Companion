@@ -47,7 +47,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #define PLUGIN_NAME "FalloutPipBoySync"
-#define PLUGIN_VERSION 32
+#define PLUGIN_VERSION 33
 
 // Write FalloutPipBoySync.log beside this DLL (Data/FOSE/Plugins/).
 #ifndef PIPBOY_VERBOSE_LOG

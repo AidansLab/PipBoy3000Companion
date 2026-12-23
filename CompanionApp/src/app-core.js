@@ -278,6 +278,7 @@ export class CompanionApp extends EventEmitter {
       this._deviceReady = false;
       this._companionPatchInstalled = false;
       this.syncEngine.setEnabled(false);
+      this.syncEngine.setWmapOpen(false); // re-read on reconnect
       if (!this.options.game) {
         this.syncEngine.clearGameMode();
       }

@@ -526,10 +526,6 @@
       id: 'WMAP',
       remove: () => {
         console.log('PIPSYNC:WMAP:CLOSE');
-        if (scanEffectOn) {
-          Pip.blitOptions.noScanEffect = 0;
-          scanEffectOn = false;
-        }
         (player.setav('locx', p),
           player.setav('locy', d),
           player.sync(),
@@ -540,6 +536,11 @@
           Pip.removeListener('knob2', y),
           Pip.removeListener('companionMapPos', onCompanionMapPos),
           e && e.close());
+        // Last: r.remove() above redraws, which can turn this back on.
+        if (scanEffectOn) {
+          Pip.blitOptions.noScanEffect = 0;
+          scanEffectOn = false;
+        }
       }
     }
   );

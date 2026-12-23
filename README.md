@@ -36,7 +36,7 @@ Sync your **Fallout: New Vegas** and **Fallout 3** player stats and inventory to
 ### You can find an in depth feature walkthrough [here](https://www.youtube.com/watch?v=HOHzIO06UVo)
 
 ## Initial Setup
-- Download the latest companion app exe from the [Releases page](https://github.com/AidansLab/PipBoy3000Companion/releases)
+- Download the latest companion app (`Pip-Boy_Sync.exe` for Windows, `Pip-Boy_Sync.AppImage` for Linux) from the [Releases page](https://github.com/AidansLab/PipBoy3000Companion/releases)
 - Install [NVSE](https://www.nexusmods.com/newvegas/mods/67883?tab=files) or [FOSE](https://www.nexusmods.com/fallout3/mods/8606?tab=description) depending on your game, if using Fallout 3 GOTY Edition, the [Anniversary Patcher](https://www.nexusmods.com/fallout3/mods/24913) is needed for FOSE support.
 - Install the latest plugin version from Nexus Mods for [Fallout New Vegas](https://www.nexusmods.com/newvegas/mods/98176) or [Fallout 3]() by clicking the Mod manager download (currently unavailable as the mod is being approved by Nexus. The mod zip is included on the Releases page temporarily), alternatively manually download and install the ZIP via your mod managers manual mod install, or manually install the DLL from the [Releases page](https://github.com/AidansLab/PipBoy3000Companion/releases) to your NVSE/FOSE plugins folder.
 - Plug in your Pip-Boy 3000 with a USB C cable, make sure to use a USB cable that supports data transfer, not just charging. The one that came with your Pip-Boy works great.
@@ -163,7 +163,7 @@ Guidelines:
 
 ## Roadmap
 - ~~Map syncing~~
-- Linux Support
+- ~~Linux Support~~
 - ~~FO3 DLC~~
 - ~~Fix undiscovered factions staying hidden on pre-sync data restore~~
 - ~~TTW support~~
