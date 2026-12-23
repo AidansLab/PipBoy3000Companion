@@ -19,5 +19,12 @@ Thumbs.db
 
 # Other outputs
 FW Build/
-1.1.5/
+1.1.7/
+1.2.0/
 NEXUS.md
+
+# Tertiary files
+icons/
+map-icon-tools/
+mapchecking/
+icons-f3/

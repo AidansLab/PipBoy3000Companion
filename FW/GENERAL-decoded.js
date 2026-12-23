@@ -120,7 +120,10 @@
           'SETTINGS/GENERAL.JSON',
           'SETTINGS/DEFAULT/GENERAL.JSON'
         );
-        (Object.entries({ 'Atomic Command': 'SETTINGS/ATOMIC.JSON' }).forEach(
+        (Object.entries({
+          'Atomic Command': 'SETTINGS/ATOMIC.JSON',
+          'Zeta Invaders': 'SETTINGS/ZETA.JSON'
+        }).forEach(
           (e) =>
             (function (a, b) {
               try {

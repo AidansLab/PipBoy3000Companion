@@ -1,5 +1,5 @@
 E.setFlags({ pretokenise: 1, onErrorSave: 1 });
-const EMU = process.env.BOARD.includes('LINUX');
+const EMU = /LINUX|EMSCRIPTEN/.test(process.env.BOARD);
 (0,
   Date() < new Date('2000-01-01T0:01') &&
     setTime(new Date('2077-10-23T09:47').getTime() / 1000),
@@ -168,7 +168,10 @@ function setRGB(e) {
       Pip.stopTimers(['alarm']),
       clearWatch(),
       setWatch(() => load(), BTN_POWER, { edge: -1, repeat: !1 }),
-      setTimeout(load, 15000)));
+      setTimeout(() => {
+        (Pip.inDemoMode && require('Storage').write('demo.resume', '1'),
+          load());
+      }, 15000)));
 }),
   process.on('uncaughtException', function (e) {
     try {
@@ -850,14 +853,18 @@ const icons = {
         return {
           title: 'DATA',
           header: () => {
-            const e = JSON.parse(
-                fs.readFile(`MAP/${NV ? 'NV' : 'F3'}/MAPS.JSON`)
-              )[player.getav('map') || 'WMAP'] || { name: void 0 },
-              t = Pip.currentDateTime(),
-              i = e.name;
+            let e = {};
+            try {
+              e = JSON.parse(fs.readFile(`MAP/${NV ? 'NV' : 'F3'}/MAPS.JSON`));
+            } catch (e) {
+              Pip.log('Failed to read MAPS.JSON: ' + e.message);
+            }
+            const t = e[player.getav('map') || 'WMAP'] || { name: void 0 },
+              i = Pip.currentDateTime(),
+              r = t.name;
             return [
-              ['', i || (NV ? 'Mojave Wasteland' : 'The Capital Wasteland')],
-              ['', t[2]]
+              ['', r || (NV ? 'Mojave Wasteland' : 'The Capital Wasteland')],
+              ['', i[2]]
             ];
           },
           footer: [
@@ -1871,8 +1878,15 @@ if (
   (Pip.loadHolotape = (src, params) => {
     (debug(`Launch Holotape ${src}`),
       Pip.remove(),
-      h.clear().flip(),
-      process.memory(!0));
+      h
+        .clear()
+        .setFont('Monofonto18')
+        .setFontAlign(0, 0)
+        .drawString('LOADING...', 240, 160)
+        .flip(),
+      h.clear(1),
+      process.memory(!0),
+      E.defrag());
     try {
       ((Pip.CURRENT = eval(fs.readFileSync(src))(params)),
         debug(`Holotape ${src} loaded`));
@@ -2259,6 +2273,7 @@ if (
         (ACCEL_INT.read() ||
           (Pip.accel.releaseInt(),
           Pip.settings.glitchOnTap &&
+            !Pip.torchOn &&
             (function () {
               let e = [
                 [
@@ -2676,6 +2691,11 @@ if (
       Pip.emit('mode', Pip.MODE, !0));
     const e = Pip.settings.brightness;
     Pip.setBrightness((e || 0) < C.LOW_BRIGHTNESS ? 1 : e);
+    const t = require('Storage');
+    t.read('demo.resume') &&
+      (t.erase('demo.resume'),
+      Pip.log('Resuming demo mode after error'),
+      setTimeout(Pip.demoMode, 500));
   }),
   (Pip.bootAnimation = function () {
     const e = process.memory(!1);
@@ -2717,17 +2737,43 @@ if (
         fs.readFileSync('SETTINGS/DEFAULT/DEVICE.JSON')
       ));
   }
-  ((Pip.settings = loadJSONWithDefaults(
-    'SETTINGS/DEVICE.JSON',
-    'SETTINGS/DEFAULT/DEVICE.JSON'
-  )),
+  if (
+    ((Pip.settings = loadJSONWithDefaults(
+      'SETTINGS/DEVICE.JSON',
+      'SETTINGS/DEFAULT/DEVICE.JSON'
+    )),
     (NV = !!Pip.settings.nv),
     setRGB(Pip.settings.theme),
+    Pip.settings.jitter &&
+      (Pip.blitOptions.idleFilter = [16843043, 17826083, 16843043, 16781603]),
     (global.player = new Player('SETTINGS/PLAYER.JSON')),
     player.getinfo(!0),
     Pip.setVol(Pip.settings.volume),
     E.setTimeZone(Pip.settings.tz || 0),
-    0,
+    E.setRTCCalibration)
+  ) {
+    E.getClock().RTCCalibrated ||
+      (Pip.settings.rtcCalibration
+        ? Pip.log(
+            'Restored RTC calibration: ' +
+              E.setRTCCalibration(Pip.settings.rtcCalibration) +
+              'ppm'
+          )
+        : E.getRTCCalibration() && E.setRTCCalibration(E.getRTCCalibration()));
+    let e = E.getRTCCalibration();
+    if (
+      E.getClock().RTCCalibrated &&
+      Math.abs(e - (Pip.settings.rtcCalibration || 0)) > 0.1
+    ) {
+      Pip.settings.rtcCalibration = e;
+      try {
+        fs.writeFileSync('SETTINGS/DEVICE.JSON', JSON.stringify(Pip.settings));
+      } catch (e) {
+        Pip.log("Can't save RTC calibration: " + e.message);
+      }
+    }
+  }
+  (0,
     BTN_ITEMS.read()
       ? (Pip.playSound('SELECT'), eval(fs.readFileSync('JS/FACTORYTEST.JS'))())
       : BTN_POWER.read()

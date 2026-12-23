@@ -27,8 +27,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
 const stateFilePath = path.join(app.getPath('userData'), 'window-state.json');
 
+// Longest to wait for the Pip-Boy to finish up on exit. Serial writes can block
+// indefinitely if the device stops responding, which would otherwise leave an
+// invisible process holding the serial port and the game's only connection.
+const SHUTDOWN_TIMEOUT_MS = 5000;
+
 let mainWindow = null;
 let companion = null;
+
+// Only one copy can use the serial port and the game connection at a time.
+const isPrimaryInstance = app.requestSingleInstanceLock();
+if (!isPrimaryInstance) app.exit(0);
+
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
 
 function loadWindowState() {
   try {
@@ -111,6 +126,7 @@ function forwardStatus() {
 }
 
 app.whenReady().then(async () => {
+  if (!isPrimaryInstance) return;
   Menu.setApplicationMenu(null);
 
   companion = new CompanionApp({ noGame: false });
@@ -133,8 +149,14 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', async () => {
   if (companion) {
-    await companion.stop();
+    const stopping = companion;
     companion = null;
+    const stopped = await Promise.race([
+      stopping.stop().then(() => true, () => true),
+      new Promise((resolve) => setTimeout(() => resolve(false), SHUTDOWN_TIMEOUT_MS)),
+    ]);
+    // A blocked native serial call can also stall a normal quit.
+    if (!stopped) process.kill(process.pid, 'SIGKILL');
   }
   if (process.platform !== 'darwin') {
     app.quit();

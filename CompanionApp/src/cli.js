@@ -80,9 +80,9 @@ ${C.bold}USAGE:${C.reset}
   node src/cli.js [options]
 
 ${C.bold}OPTIONS:${C.reset}
-  --port <COM#>    Specify the Pip-Boy serial port (e.g., COM3)
+  --port <port>    Specify the Pip-Boy serial port (e.g., COM3 or /dev/ttyACM0)
   --game <mode>    Set game mode: F3 (Fallout 3) or FNV (New Vegas)
-  --no-game        Skip connecting to game pipe (manual mode only)
+  --no-game        Skip connecting to the game (manual mode only)
   --help, -h       Show this help message
 
 ${C.bold}INTERACTIVE COMMANDS:${C.reset}
@@ -227,6 +227,12 @@ async function main() {
     if (!gameArg) {
       await autoDetectGameMode();
     }
+    // Catch up on live position sync if the World Map screen was already
+    // open before we connected - PIPSYNC:WMAP:OPEN only fires on screen
+    // entry, so we'd otherwise miss it.
+    if (await bridge.isWmapOpen()) {
+      syncEngine.setWmapOpen(true);
+    }
     if (pipeClient.connected) {
       await tryEnableSync();
     } else {
@@ -235,6 +241,7 @@ async function main() {
   });
   bridge.on('disconnected', () => {
     logWarn('Pip-Boy disconnected');
+    syncEngine.setWmapOpen(false); // re-read on reconnect
     companionPatchInstalled = false;
     syncEngine.setEnabled(false);
     if (!gameArg) {
@@ -253,6 +260,12 @@ async function main() {
     if (evt.action === 'restore') {
       await syncEngine.notifyPresyncRestored();
       logSync('Pre-sync data restored on Pip-Boy (companion was disconnected)');
+      return;
+    }
+
+    if (evt.action === 'wmap') {
+      syncEngine.setWmapOpen(evt.open);
+      logSync(`World Map ${evt.open ? 'opened' : 'closed'} on Pip-Boy`);
       return;
     }
 
@@ -366,7 +379,7 @@ async function main() {
   });
   pipeClient.on('error', (err) => {
     if (err.code !== 'ENOENT') {
-      logError(`Pipe: ${err.message}`);
+      logError(`Game connection: ${err.message}`);
     }
   });
 
@@ -376,7 +389,7 @@ async function main() {
     await bridge.connect(portArg);
   } catch (err) {
     logWarn(`Auto-connect failed: ${err.message}`);
-    logStatus('Use "connect" or "connect <COM#>" to connect manually');
+    logStatus('Use "connect" or "connect <port>" to connect manually');
   }
 
   // ─── Connect to game pipe (unless --no-game) ────────────────────────────

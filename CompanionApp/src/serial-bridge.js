@@ -43,6 +43,36 @@ const KNOWN_PRODUCTS = [
   '5740', // STM32 Virtual COM Port
 ];
 
+// Linux: the Pip-Boy shows up as /dev/ttyACM*, which regular users can't open
+// by default, and ModemManager may probe it first. One udev rule fixes both:
+// `uaccess` grants the logged-in user access (no group membership needed) and
+// ID_MM_DEVICE_IGNORE keeps ModemManager away. Mirrored in the README.
+const LINUX_UDEV_FIX =
+  `echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="${KNOWN_VENDORS[0]}", ATTRS{idProduct}=="${KNOWN_PRODUCTS[0]}", ` +
+  `TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"' | sudo tee /etc/udev/rules.d/99-pipboy.rules ` +
+  `&& sudo udevadm control --reload && sudo udevadm trigger`;
+
+/**
+ * Error for a failed port open. On Linux, permission and busy errors get the
+ * fix appended, since the raw "Permission denied" gives no hint what to do.
+ */
+export function describeOpenError(path, err, platform = process.platform) {
+  let message = `Failed to open ${path}: ${err.message}`;
+  if (platform === 'linux') {
+    if (/EACCES|permission denied/i.test(err.message)) {
+      message +=
+        `\n` +
+        `Linux is not allowing access to ${path}. Run this once in a terminal, ` +
+        `then unplug and replug the Pip-Boy:\n  ${LINUX_UDEV_FIX}`;
+    } else if (/EBUSY|resource busy|locked/i.test(err.message)) {
+      message +=
+        `\n${path} is in use by another program (often ModemManager - the udev rule ` +
+        `from the README keeps it away - or another Pip-Boy tool).`;
+    }
+  }
+  return new Error(message);
+}
+
 const DEFAULT_BAUD_RATE = 19200;
 const COMMAND_SPACING_MS = 25;       // Min time between commands
 const AUDIO_GUARD_MS = 350;          // Hold commands after device equip/use so audio plays cleanly
@@ -100,7 +130,7 @@ export class SerialBridge extends EventEmitter {
 
   /**
    * Connect to the Pip-Boy
-   * @param {string} [comPort] - Optional COM port override, otherwise auto-detects
+   * @param {string} [comPort] - Optional serial port override (COM3, /dev/ttyACM0), otherwise auto-detects
    */
   async connect(comPort) {
     const targetPort = comPort || this.comPort;
@@ -123,7 +153,7 @@ export class SerialBridge extends EventEmitter {
       this.emit('ports-found', allPorts);
       throw new Error(
         `No Pip-Boy auto-detected. Available ports: ${allPorts.map(p => p.path).join(', ')}. ` +
-        'Use --port <COM#> to specify manually.'
+        'Use --port <port> (e.g. COM3, or /dev/ttyACM0 on Linux) to specify manually.'
       );
     }
 
@@ -164,7 +194,7 @@ export class SerialBridge extends EventEmitter {
       this.port.on('error', (err) => {
         this.emit('error', err);
         if (!this.connected) {
-          reject(err);
+          reject(describeOpenError(path, err));
         }
       });
 
@@ -181,7 +211,7 @@ export class SerialBridge extends EventEmitter {
 
       this.port.open((err) => {
         if (err) {
-          reject(new Error(`Failed to open ${path}: ${err.message}`));
+          reject(describeOpenError(path, err));
         }
       });
     });
@@ -246,8 +276,10 @@ export class SerialBridge extends EventEmitter {
    *   PIPSYNC:UNEQUIP:APPAREL:000340C8
    *   PIPSYNC:DROP:AMMO:0000434F:20
    *   PIPSYNC:TORCH:ON / PIPSYNC:TORCH:OFF
-   * when the user uses/equips/drops an item on the device. These are emitted
-   * as 'device-event' so the app can mirror the action in-game.
+   *   PIPSYNC:WMAP:OPEN / PIPSYNC:WMAP:CLOSE
+   * when the user uses/equips/drops an item on the device (or opens/closes
+   * the World Map screen). These are emitted as 'device-event' so the app
+   * can mirror the action in-game (or, for WMAP, gate live position sync).
    */
   _scanDeviceEvents(text) {
     this._lineBuffer += text;
@@ -286,6 +318,15 @@ export class SerialBridge extends EventEmitter {
 
       if (line.includes('PIPSYNC:RESTORE:PRESYNC')) {
         this.emit('device-event', { action: 'restore', category: 'presync' });
+        continue;
+      }
+
+      const wmapMatch = line.match(/PIPSYNC:WMAP:(OPEN|CLOSE)/);
+      if (wmapMatch) {
+        this.emit('device-event', {
+          action: 'wmap',
+          open: wmapMatch[1] === 'OPEN',
+        });
       }
     }
 
@@ -408,6 +449,14 @@ export class SerialBridge extends EventEmitter {
    * serial. Storage reads are memory-mapped flat strings (near-free);
    * SD (fs) files are read whole, which is fine at this firmware's sizes
    * (largest file ~16KB) on a freshly reset() device.
+   *
+   * SD reads go through E.openFile/statSync rather than fs.readFileSync:
+   * third-party holotapes (e.g. a custom character switcher) have been seen
+   * monkeypatching fs.readFileSync to redirect reads of one menu file's path
+   * to different content (a stored override) - readFileSync would then
+   * "verify" against that override instead of the bytes actually on the SD
+   * card, permanently failing CRC-check every re-upload of that file.
+   * statSync/E.openFile are separate APIs untouched by that kind of patch.
    * Returns null if the file doesn't exist on the device.
    * @param {string} deviceName
    * @param {{ fs?: boolean, timeout?: number }} [options] fs:true for SD files
@@ -416,7 +465,7 @@ export class SerialBridge extends EventEmitter {
   async getFileCRC32(deviceName, options = {}) {
     const name = JSON.stringify(deviceName);
     const expr = options.fs
-      ? `(()=>{try{var s=require('fs').readFileSync(${name});return s===undefined?null:E.CRC32(s)}catch(e){return null}})()`
+      ? `(()=>{try{var st=require('fs').statSync(${name});if(!st)return null;var sz=st.size,f=E.openFile(${name},'r'),d='',c;while(d.length<sz&&(c=f.read(sz-d.length)))d+=c;f.close();return E.CRC32(d)}catch(e){return null}})()`
       : `(()=>{var s=require('Storage').read(${name});return s===undefined?null:E.CRC32(s)})()`;
     const raw = await this.eval(expr, options.timeout);
     try {
@@ -545,6 +594,20 @@ export class SerialBridge extends EventEmitter {
     }
 
     throw new Error(`Could not verify companion patch: ${lastErr?.message || 'unknown error'}`);
+  }
+
+  /**
+   * True when the World Map screen is already the active app on-device.
+   * Called once after connecting, since a reconnect while WMAP is already
+   * open would otherwise miss its one-time PIPSYNC:WMAP:OPEN event.
+   */
+  async isWmapOpen() {
+    try {
+      const result = await this.eval("!!(Pip.CURRENT && Pip.CURRENT.id==='WMAP')");
+      return this._parseEvalBool(result);
+    } catch (_err) {
+      return false;
+    }
   }
 
   /**
